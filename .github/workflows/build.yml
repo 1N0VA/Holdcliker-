@@ -9,6 +9,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+      - name: Setup Project Files
+        run: bash setup.sh
       - name: Generate gradle wrapper
         run: gradle wrapper --gradle-version 8.4
       - name: Build with Gradle
