@@ -383,7 +383,7 @@ public class FloatingService extends Service {
             float sx, sy; int px, py; boolean dragging = false; boolean active = false;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false; active = startClicking(); return true;
+                    case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false; active = startClicking(); return false;
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
                         if (!dragging && Math.hypot(dx, dy) > 24) { if (active) { stopClicking(); active = false; } dragging = true; }
