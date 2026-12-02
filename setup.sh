@@ -159,9 +159,9 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         <Button android:id="@+id/btnStop" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#F44336" android:text="④ Ẩn nút nổi / Dừng" />
 
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
-        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="100" android:hint="100ms = 10 CPS" />
+        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="500ms = 2 CPS" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Kéo quả cầu ĐỎ (⊙) đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để bắt đầu click.\n• THẢ tay để dừng ngay lập tức." android:textColor="#BF360C" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Kéo quả cầu ĐỎ (1cm) đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD (1.5cm) để click.\n• THẢ tay để dừng ngay." android:textColor="#BF360C" />
     </LinearLayout>
 </ScrollView>
 EOF
@@ -212,7 +212,7 @@ public class MainActivity extends AppCompatActivity {
             }
             int delay;
             try { delay = Integer.parseInt(etDelay.getText().toString().trim()); }
-            catch (NumberFormatException e) { delay = 100; }
+            catch (NumberFormatException e) { delay = 500; }
             if (delay < 10) delay = 10;
 
             Intent svc = new Intent(this, FloatingService.class);
@@ -282,6 +282,7 @@ public class ClickAccessibilityService extends AccessibilityService {
     private void fireClick(int x, int y) {
         Path p = new Path();
         p.moveTo(x, y);
+        // Giữ nguyên duration = 1ms như bản gốc của bạn để lách anti-cheat
         GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
@@ -321,14 +322,14 @@ public class FloatingService extends Service {
     private WindowManager wm;
     private View targetView, holdView;
     private WindowManager.LayoutParams targetParams, holdParams;
-    private int delayMs = 100;
+    private int delayMs = 500;
     private int targetSizePx, holdSizePx;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 100);
+        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 500);
         return START_STICKY;
     }
 
@@ -337,7 +338,7 @@ public class FloatingService extends Service {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         
-        // Kích thước 1cm (~63dp) cho quả cầu đỏ và 1.5cm (~95dp) cho nút HOLD
+        // 1cm = 63dp, 1.5cm = 95dp
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
@@ -347,7 +348,7 @@ public class FloatingService extends Service {
 
     private WindowManager.LayoutParams newParams(int x, int y) {
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
-        // Thêm FLAG_NOT_TOUCH_MODAL để các ngón tay khác vẫn chạm được ra ngoài vùng nút nổi
+        // ĐÃ THÊM FLAG_NOT_TOUCH_MODAL ĐỂ HỖ TRỢ ĐA CẢM ỨNG
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, 
                 WindowManager.LayoutParams.WRAP_CONTENT, 
@@ -364,11 +365,9 @@ public class FloatingService extends Service {
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.OVAL); gd.setColor(0x66FF0000); gd.setStroke(4, Color.RED);
         v.setBackground(gd);
-        
         targetParams = newParams(200, 400);
         targetParams.width = targetSizePx; targetParams.height = targetSizePx;
         targetView = v;
-        
         v.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int px, py;
             @Override public boolean onTouch(View view, MotionEvent e) {
@@ -384,15 +383,18 @@ public class FloatingService extends Service {
 
     private void createHoldButton() {
         TextView btn = new TextView(this);
-        btn.setText("HOLD"); btn.setTextColor(Color.WHITE); btn.setTextSize(12); btn.setGravity(Gravity.CENTER);
-        btn.setTypeface(null, android.graphics.Typeface.BOLD); 
+        btn.setText("HOLD"); btn.setTextColor(Color.WHITE); 
+        btn.setTextSize(12); // Giảm cỡ chữ cho vừa nút 1.5cm
+        btn.setTypeface(null, android.graphics.Typeface.BOLD);
+        btn.setGravity(Gravity.CENTER);
         
         GradientDrawable gd = new GradientDrawable();
         gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEEFF9800);
         btn.setBackground(gd); btn.setAlpha(0.92f);
         
         holdParams = newParams(200, 600);
-        holdParams.width = holdSizePx; holdParams.height = holdSizePx;
+        holdParams.width = holdSizePx; 
+        holdParams.height = holdSizePx;
         holdView = btn;
         
         btn.setOnTouchListener(new View.OnTouchListener() {
