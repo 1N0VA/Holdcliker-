@@ -296,7 +296,6 @@ public class FloatingService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         clickHandler = new Handler(Looper.getMainLooper());
         
-        // Kích thước: 1cm ~ 63dp, 1.5cm ~ 95dp
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
@@ -391,7 +390,7 @@ public class FloatingService extends Service {
                         sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
                         startClicking();
                         active = true;
-                        return true; // Đã sửa thành TRUE để nhận được sự kiện ACTION_UP
+                        return true;
 
                     case MotionEvent.ACTION_MOVE:
                         if (!isLocked) {
@@ -431,15 +430,45 @@ public class FloatingService extends Service {
         lockParams.width = (int)(holdSizePx * 0.6); lockParams.height = (int)(holdSizePx * 0.6);
         lockView = btn;
 
-        btn.setOnClickListener(v -> {
-            isLocked = !isLocked;
-            btn.setText(isLocked ? "🔒" : "🔓");
-            btn.setAlpha(isLocked ? 1.0f : 0.9f);
-            
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(isLocked ? 0xEEF44336 : 0xEE607D8B);
-            btn.setBackground(bg);
+        // Cập nhật để nút khóa có thể kéo thả
+        btn.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy; int px, py; boolean dragging = false;
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        sx = e.getRawX(); sy = e.getRawY(); 
+                        px = lockParams.x; py = lockParams.y; 
+                        dragging = false;
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
+                        if (!dragging && Math.hypot(dx, dy) > 20) { 
+                            dragging = true; 
+                        }
+                        if (dragging) { 
+                            lockParams.x = px + (int) dx; 
+                            lockParams.y = py + (int) dy; 
+                            wm.updateViewLayout(lockView, lockParams); 
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (!dragging) { 
+                            isLocked = !isLocked;
+                            btn.setText(isLocked ? "🔒" : "🔓");
+                            btn.setAlpha(isLocked ? 1.0f : 0.9f);
+                            
+                            GradientDrawable bg = new GradientDrawable();
+                            bg.setShape(GradientDrawable.OVAL);
+                            bg.setColor(isLocked ? 0xEEF44336 : 0xEE607D8B);
+                            btn.setBackground(bg);
+                        }
+                        return true;
+                }
+                return false;
+            }
         });
         wm.addView(btn, lockParams);
     }
