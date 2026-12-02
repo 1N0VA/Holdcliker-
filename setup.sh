@@ -161,7 +161,7 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
         <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="Nhập 500 đến 800" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker'.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Bấm nút Ổ KHÓA 🔓 để ghim.\n• Nhấn GIỮ nút HOLD để click." android:textColor="#BF360C" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker'.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để click.\n• THẢ tay để dừng." android:textColor="#BF360C" />
     </LinearLayout>
 </ScrollView>
 EOF
@@ -277,8 +277,8 @@ public class ClickAccessibilityService extends AccessibilityService {
     private void fireClick(int x, int y) {
         Path p = new Path();
         p.moveTo(x, y);
-        // Dùng thời gian chạm 50ms để lách Anti-cheat của game
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 50);
+        // Sử dụng duration 1ms để click nhanh, tốc độ chậm 500ms không gây khựng màn hình
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
     }
@@ -315,11 +315,10 @@ import android.widget.Toast;
 public class FloatingService extends Service {
 
     private WindowManager wm;
-    private View targetView, holdView, lockView;
-    private WindowManager.LayoutParams targetParams, holdParams, lockParams;
+    private View targetView, holdView;
+    private WindowManager.LayoutParams targetParams, holdParams;
     private int delayMs = 500;
     private int targetSizePx, holdSizePx;
-    private boolean isLocked = false;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -334,12 +333,12 @@ public class FloatingService extends Service {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         
+        // Kích thước 1cm và 1.5cm
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
         createTarget();
         createHoldButton();
-        createLockButton();
     }
 
     private WindowManager.LayoutParams newParams(int x, int y) {
@@ -371,11 +370,9 @@ public class FloatingService extends Service {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = targetParams.x; py = targetParams.y; return true;
                     case MotionEvent.ACTION_MOVE: 
-                        if (!isLocked) {
-                            targetParams.x = px + (int) (e.getRawX() - sx); 
-                            targetParams.y = py + (int) (e.getRawY() - sy); 
-                            wm.updateViewLayout(targetView, targetParams); 
-                        }
+                        targetParams.x = px + (int) (e.getRawX() - sx); 
+                        targetParams.y = py + (int) (e.getRawY() - sy); 
+                        wm.updateViewLayout(targetView, targetParams); 
                         return true;
                 }
                 return false;
@@ -405,20 +402,19 @@ public class FloatingService extends Service {
                         sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
                         startClicking();
                         active = true;
-                        return true; // Đã sửa lại thành true để nhận ACTION_UP
+                        return true; // Quan trọng: Trả về true để nhận được ACTION_UP (thả tay)
 
                     case MotionEvent.ACTION_MOVE:
-                        if (!isLocked) {
-                            float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
-                            if (!dragging && Math.hypot(dx, dy) > 24) { 
-                                if (active) { stopClicking(); active = false; } 
-                                dragging = true; 
-                            }
-                            if (dragging) { 
-                                holdParams.x = px + (int) dx; 
-                                holdParams.y = py + (int) dy; 
-                                wm.updateViewLayout(holdView, holdParams); 
-                            }
+                        // Cho phép kéo nút HOLD đi chỗ khác nếu muốn, nhưng nếu kéo thì dừng click
+                        float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
+                        if (!dragging && Math.hypot(dx, dy) > 24) { 
+                            if (active) { stopClicking(); active = false; } 
+                            dragging = true; 
+                        }
+                        if (dragging) { 
+                            holdParams.x = px + (int) dx; 
+                            holdParams.y = py + (int) dy; 
+                            wm.updateViewLayout(holdView, holdParams); 
                         }
                         return true;
 
@@ -433,64 +429,10 @@ public class FloatingService extends Service {
         wm.addView(btn, holdParams);
     }
 
-    private void createLockButton() {
-        TextView btn = new TextView(this);
-        btn.setText("🔓"); btn.setTextSize(14); btn.setGravity(Gravity.CENTER);
-        
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEE607D8B);
-        btn.setBackground(gd); btn.setAlpha(0.9f);
-
-        lockParams = newParams(320, 580); 
-        lockParams.width = (int)(holdSizePx * 0.6); lockParams.height = (int)(holdSizePx * 0.6);
-        lockView = btn;
-
-        btn.setOnTouchListener(new View.OnTouchListener() {
-            float sx, sy; int px, py; boolean dragging = false;
-            @Override public boolean onTouch(View view, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        sx = e.getRawX(); sy = e.getRawY(); 
-                        px = lockParams.x; py = lockParams.y; 
-                        dragging = false;
-                        return true;
-
-                    case MotionEvent.ACTION_MOVE:
-                        float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
-                        if (!dragging && Math.hypot(dx, dy) > 20) { 
-                            dragging = true; 
-                        }
-                        if (dragging) { 
-                            lockParams.x = px + (int) dx; 
-                            lockParams.y = py + (int) dy; 
-                            wm.updateViewLayout(lockView, lockParams); 
-                        }
-                        return true;
-
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        if (!dragging) { 
-                            isLocked = !isLocked;
-                            btn.setText(isLocked ? "🔒" : "🔓");
-                            btn.setAlpha(isLocked ? 1.0f : 0.9f);
-                            
-                            GradientDrawable bg = new GradientDrawable();
-                            bg.setShape(GradientDrawable.OVAL);
-                            bg.setColor(isLocked ? 0xEEF44336 : 0xEE607D8B);
-                            btn.setBackground(bg);
-                        }
-                        return true;
-                }
-                return false;
-            }
-        });
-        wm.addView(btn, lockParams);
-    }
-
     private void startClicking() {
         ClickAccessibilityService svc = ClickAccessibilityService.getInstance();
         if (svc == null) { 
-            Toast.makeText(this, "Chưa bật Accessibility! Vào Cài đặt -> Trợ năng để bật.", Toast.LENGTH_LONG).show(); 
+            Toast.makeText(this, "Chưa bật Trợ năng! Vào Cài đặt -> Trợ năng để bật.", Toast.LENGTH_LONG).show(); 
             return; 
         }
         int cx = targetParams.x + targetSizePx / 2;
@@ -508,7 +450,6 @@ public class FloatingService extends Service {
         stopClicking();
         if (targetView != null) try { wm.removeView(targetView); } catch (Exception ignored) {}
         if (holdView != null) try { wm.removeView(holdView); } catch (Exception ignored) {}
-        if (lockView != null) try { wm.removeView(lockView); } catch (Exception ignored) {}
         super.onDestroy();
     }
 }
