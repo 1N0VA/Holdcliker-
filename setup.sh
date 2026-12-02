@@ -161,7 +161,7 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
         <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="Nhập 500 đến 800" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker' trong cài đặt.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Bấm nút Ổ KHÓA 🔓 để ghim vị trí.\n• Nhấn GIỮ nút HOLD để click." android:textColor="#BF360C" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker'.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Bấm nút Ổ KHÓA 🔓 để ghim.\n• Nhấn GIỮ nút HOLD để click." android:textColor="#BF360C" />
     </LinearLayout>
 </ScrollView>
 EOF
@@ -277,7 +277,8 @@ public class ClickAccessibilityService extends AccessibilityService {
     private void fireClick(int x, int y) {
         Path p = new Path();
         p.moveTo(x, y);
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
+        // Dùng thời gian chạm 50ms để lách Anti-cheat của game
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 50);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
     }
@@ -333,7 +334,6 @@ public class FloatingService extends Service {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         
-        // Kích thước 1cm và 1.5cm
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
@@ -405,7 +405,7 @@ public class FloatingService extends Service {
                         sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
                         startClicking();
                         active = true;
-                        return true;
+                        return true; // Đã sửa lại thành true để nhận ACTION_UP
 
                     case MotionEvent.ACTION_MOVE:
                         if (!isLocked) {
