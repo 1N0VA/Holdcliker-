@@ -158,7 +158,7 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         <Button android:id="@+id/btnStart" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#4CAF50" android:text="③ Hiển thị nút nổi" />
         <Button android:id="@+id/btnStop" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#F44336" android:text="④ Ẩn nút nổi / Dừng" />
 
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click trung bình (ms):" android:textStyle="bold" />
         <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="Nhập 500 đến 800" />
 
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker'.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để click.\n• THẢ tay để dừng." android:textColor="#BF360C" />
@@ -238,6 +238,7 @@ import android.graphics.Path;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
+import java.util.Random;
 
 public class ClickAccessibilityService extends AccessibilityService {
 
@@ -245,9 +246,10 @@ public class ClickAccessibilityService extends AccessibilityService {
     public static ClickAccessibilityService getInstance() { return instance; }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Random random = new Random();
     private Runnable clickTask;
     private volatile boolean running = false;
-    private int clickX, clickY, delayMs;
+    private int clickX, clickY, baseDelayMs;
 
     @Override
     protected void onServiceConnected() {
@@ -257,13 +259,19 @@ public class ClickAccessibilityService extends AccessibilityService {
 
     public void startHold(int x, int y, int delay) {
         stopHold();
-        clickX = x; clickY = y; delayMs = Math.max(delay, 10);
+        clickX = x; clickY = y; baseDelayMs = Math.max(delay, 10);
         running = true;
         clickTask = new Runnable() {
             @Override public void run() {
                 if (!running) return;
-                fireClick(clickX, clickY);
-                handler.postDelayed(this, delayMs);
+                fireHumanLikeClick(clickX, clickY);
+                
+                // Tạo độ trễ ngẫu nhiên (Randomize Delay)
+                // Ví dụ: Base là 500ms -> Sẽ giao động từ 400ms đến 600ms
+                int randomDelay = baseDelayMs + random.nextInt(200) - 100;
+                if (randomDelay < 10) randomDelay = 10; // Đảm bảo không âm
+
+                handler.postDelayed(this, randomDelay);
             }
         };
         handler.post(clickTask);
@@ -274,11 +282,21 @@ public class ClickAccessibilityService extends AccessibilityService {
         handler.removeCallbacksAndMessages(null);
     }
 
-    private void fireClick(int x, int y) {
+    private void fireHumanLikeClick(int x, int y) {
         Path p = new Path();
-        p.moveTo(x, y);
-        // Sử dụng duration 1ms để click nhanh, tốc độ chậm 500ms không gây khựng màn hình
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
+        
+        // Tạo độ lệch tọa độ ngẫu nhiên (Randomize Coordinates)
+        // Tay người không bao giờ click chính xác 1 pixel, nên sẽ lệch +/- 5 pixel
+        int randomX = x + random.nextInt(11) - 5;
+        int randomY = y + random.nextInt(11) - 5;
+        
+        p.moveTo(randomX, randomY);
+        
+        // Tạo thời gian chạm ngẫu nhiên (Randomize Touch Duration)
+        // Thời gian chạm thật của người thường từ 40ms đến 90ms
+        int randomDuration = 40 + random.nextInt(50);
+        
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, randomDuration);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
     }
@@ -333,7 +351,6 @@ public class FloatingService extends Service {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         
-        // Kích thước 1cm và 1.5cm
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
@@ -402,10 +419,9 @@ public class FloatingService extends Service {
                         sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
                         startClicking();
                         active = true;
-                        return true; // Quan trọng: Trả về true để nhận được ACTION_UP (thả tay)
+                        return true;
 
                     case MotionEvent.ACTION_MOVE:
-                        // Cho phép kéo nút HOLD đi chỗ khác nếu muốn, nhưng nếu kéo thì dừng click
                         float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
                         if (!dragging && Math.hypot(dx, dy) > 24) { 
                             if (active) { stopClicking(); active = false; } 
@@ -432,7 +448,7 @@ public class FloatingService extends Service {
     private void startClicking() {
         ClickAccessibilityService svc = ClickAccessibilityService.getInstance();
         if (svc == null) { 
-            Toast.makeText(this, "Chưa bật Trợ năng! Vào Cài đặt -> Trợ năng để bật.", Toast.LENGTH_LONG).show(); 
+            Toast.makeText(this, "Chưa bật Trợ năng!", Toast.LENGTH_LONG).show(); 
             return; 
         }
         int cx = targetParams.x + targetSizePx / 2;
