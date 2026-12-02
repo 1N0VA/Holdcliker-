@@ -121,7 +121,7 @@ EOF
 cat << 'EOF' > app/src/main/res/values/strings.xml
 <resources>
     <string name="app_name">Hold Clicker</string>
-    <string name="accessibility_desc">Cho phép app thực hiện click tự động trong game.</string>
+    <string name="accessibility_desc">Cho phép app thực hiện click tự động khi bạn nhấn giữ nút HOLD.</string>
 </resources>
 EOF
 
@@ -153,15 +153,15 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         android:orientation="vertical"
         android:padding="16dp">
 
-        <Button android:id="@+id/btnAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="① Bật Accessibility Service (Trợ năng)" android:backgroundTint="#2196F3"/>
+        <Button android:id="@+id/btnAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="① Bật Accessibility Service" />
         <Button android:id="@+id/btnOverlay" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="② Cấp quyền vẽ trên app khác" />
         <Button android:id="@+id/btnStart" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#4CAF50" android:text="③ Hiển thị nút nổi" />
         <Button android:id="@+id/btnStop" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#F44336" android:text="④ Ẩn nút nổi / Dừng" />
 
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click trung bình (ms):" android:textStyle="bold" />
-        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="Nhập 500 đến 800" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
+        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="100" android:hint="100ms = 10 CPS" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bấm ① và bật 'Hold Clicker'.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để click.\n• THẢ tay để dừng." android:textColor="#BF360C" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Kéo quả cầu ĐỎ (⊙) đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để bắt đầu click.\n• THẢ tay để dừng ngay lập tức." android:textColor="#BF360C" />
     </LinearLayout>
 </ScrollView>
 EOF
@@ -212,8 +212,8 @@ public class MainActivity extends AppCompatActivity {
             }
             int delay;
             try { delay = Integer.parseInt(etDelay.getText().toString().trim()); }
-            catch (NumberFormatException e) { delay = 500; }
-            if (delay < 50) delay = 50;
+            catch (NumberFormatException e) { delay = 100; }
+            if (delay < 10) delay = 10;
 
             Intent svc = new Intent(this, FloatingService.class);
             svc.putExtra("delay", delay);
@@ -225,6 +225,11 @@ public class MainActivity extends AppCompatActivity {
             stopService(new Intent(this, FloatingService.class));
             Toast.makeText(this, "Đã dừng", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
     }
 }
 EOF
@@ -238,7 +243,6 @@ import android.graphics.Path;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityEvent;
-import java.util.Random;
 
 public class ClickAccessibilityService extends AccessibilityService {
 
@@ -246,10 +250,9 @@ public class ClickAccessibilityService extends AccessibilityService {
     public static ClickAccessibilityService getInstance() { return instance; }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Random random = new Random();
     private Runnable clickTask;
     private volatile boolean running = false;
-    private int clickX, clickY, baseDelayMs;
+    private int clickX, clickY, delayMs;
 
     @Override
     protected void onServiceConnected() {
@@ -259,19 +262,13 @@ public class ClickAccessibilityService extends AccessibilityService {
 
     public void startHold(int x, int y, int delay) {
         stopHold();
-        clickX = x; clickY = y; baseDelayMs = Math.max(delay, 10);
+        clickX = x; clickY = y; delayMs = Math.max(delay, 10);
         running = true;
         clickTask = new Runnable() {
             @Override public void run() {
                 if (!running) return;
-                fireHumanLikeClick(clickX, clickY);
-                
-                // Tạo độ trễ ngẫu nhiên (Randomize Delay)
-                // Ví dụ: Base là 500ms -> Sẽ giao động từ 400ms đến 600ms
-                int randomDelay = baseDelayMs + random.nextInt(200) - 100;
-                if (randomDelay < 10) randomDelay = 10; // Đảm bảo không âm
-
-                handler.postDelayed(this, randomDelay);
+                fireClick(clickX, clickY);
+                handler.postDelayed(this, delayMs);
             }
         };
         handler.post(clickTask);
@@ -282,21 +279,10 @@ public class ClickAccessibilityService extends AccessibilityService {
         handler.removeCallbacksAndMessages(null);
     }
 
-    private void fireHumanLikeClick(int x, int y) {
+    private void fireClick(int x, int y) {
         Path p = new Path();
-        
-        // Tạo độ lệch tọa độ ngẫu nhiên (Randomize Coordinates)
-        // Tay người không bao giờ click chính xác 1 pixel, nên sẽ lệch +/- 5 pixel
-        int randomX = x + random.nextInt(11) - 5;
-        int randomY = y + random.nextInt(11) - 5;
-        
-        p.moveTo(randomX, randomY);
-        
-        // Tạo thời gian chạm ngẫu nhiên (Randomize Touch Duration)
-        // Thời gian chạm thật của người thường từ 40ms đến 90ms
-        int randomDuration = 40 + random.nextInt(50);
-        
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, randomDuration);
+        p.moveTo(x, y);
+        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
         GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
         dispatchGesture(gd, null, null);
     }
@@ -335,14 +321,14 @@ public class FloatingService extends Service {
     private WindowManager wm;
     private View targetView, holdView;
     private WindowManager.LayoutParams targetParams, holdParams;
-    private int delayMs = 500;
+    private int delayMs = 100;
     private int targetSizePx, holdSizePx;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 500);
+        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 100);
         return START_STICKY;
     }
 
@@ -351,6 +337,7 @@ public class FloatingService extends Service {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         
+        // Kích thước 1cm (~63dp) cho quả cầu đỏ và 1.5cm (~95dp) cho nút HOLD
         targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
         holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
 
@@ -360,9 +347,12 @@ public class FloatingService extends Service {
 
     private WindowManager.LayoutParams newParams(int x, int y) {
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
+        // Thêm FLAG_NOT_TOUCH_MODAL để các ngón tay khác vẫn chạm được ra ngoài vùng nút nổi
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.WRAP_CONTENT, 
+                WindowManager.LayoutParams.WRAP_CONTENT, 
+                type, 
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, 
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.START;
         p.x = x; p.y = y;
@@ -372,25 +362,19 @@ public class FloatingService extends Service {
     private void createTarget() {
         View v = new View(this);
         GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL); 
-        gd.setColor(0xAAFF0000); 
-        gd.setStroke(4, Color.RED);
+        gd.setShape(GradientDrawable.OVAL); gd.setColor(0x66FF0000); gd.setStroke(4, Color.RED);
         v.setBackground(gd);
         
         targetParams = newParams(200, 400);
         targetParams.width = targetSizePx; targetParams.height = targetSizePx;
         targetView = v;
-
+        
         v.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int px, py;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = targetParams.x; py = targetParams.y; return true;
-                    case MotionEvent.ACTION_MOVE: 
-                        targetParams.x = px + (int) (e.getRawX() - sx); 
-                        targetParams.y = py + (int) (e.getRawY() - sy); 
-                        wm.updateViewLayout(targetView, targetParams); 
-                        return true;
+                    case MotionEvent.ACTION_MOVE: targetParams.x = px + (int) (e.getRawX() - sx); targetParams.y = py + (int) (e.getRawY() - sy); wm.updateViewLayout(targetView, targetParams); return true;
                 }
                 return false;
             }
@@ -404,39 +388,29 @@ public class FloatingService extends Service {
         btn.setTypeface(null, android.graphics.Typeface.BOLD); 
         
         GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEEFF9800); 
+        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEEFF9800);
         btn.setBackground(gd); btn.setAlpha(0.92f);
         
-        holdParams = newParams(200, 550); 
+        holdParams = newParams(200, 600);
         holdParams.width = holdSizePx; holdParams.height = holdSizePx;
         holdView = btn;
-
+        
         btn.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int px, py; boolean dragging = false; boolean active = false;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
-                        startClicking();
-                        active = true;
+                    case MotionEvent.ACTION_DOWN: 
+                        sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false; 
+                        active = startClicking(); 
                         return true;
-
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
-                        if (!dragging && Math.hypot(dx, dy) > 24) { 
-                            if (active) { stopClicking(); active = false; } 
-                            dragging = true; 
-                        }
-                        if (dragging) { 
-                            holdParams.x = px + (int) dx; 
-                            holdParams.y = py + (int) dy; 
-                            wm.updateViewLayout(holdView, holdParams); 
-                        }
+                        if (!dragging && Math.hypot(dx, dy) > 24) { if (active) { stopClicking(); active = false; } dragging = true; }
+                        if (dragging) { holdParams.x = px + (int) dx; holdParams.y = py + (int) dy; wm.updateViewLayout(holdView, holdParams); }
                         return true;
-
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        if (active) { stopClicking(); active = false; }
+                    case MotionEvent.ACTION_UP: 
+                    case MotionEvent.ACTION_CANCEL: 
+                        if (active) { stopClicking(); active = false; } 
                         return true;
                 }
                 return false;
@@ -445,15 +419,11 @@ public class FloatingService extends Service {
         wm.addView(btn, holdParams);
     }
 
-    private void startClicking() {
+    private boolean startClicking() {
         ClickAccessibilityService svc = ClickAccessibilityService.getInstance();
-        if (svc == null) { 
-            Toast.makeText(this, "Chưa bật Trợ năng!", Toast.LENGTH_LONG).show(); 
-            return; 
-        }
-        int cx = targetParams.x + targetSizePx / 2;
-        int cy = targetParams.y + targetSizePx / 2;
-        svc.startHold(cx, cy, delayMs);
+        if (svc == null) { Toast.makeText(this, "Chưa bật Accessibility!", Toast.LENGTH_LONG).show(); return false; }
+        svc.startHold(targetParams.x + targetSizePx / 2, targetParams.y + targetSizePx / 2, delayMs);
+        return true;
     }
 
     private void stopClicking() {
