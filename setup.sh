@@ -63,6 +63,9 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    // Thư viện Shizuku
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
 }
 EOF
 
@@ -92,36 +95,21 @@ cat << 'EOF' > app/src/main/AndroidManifest.xml
             android:name=".FloatingService"
             android:exported="false" />
 
-        <service
-            android:name=".ClickAccessibilityService"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
+        <!-- Cấu hình Shizuku Provider chuẩn -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>
-EOF
-
-cat << 'EOF' > app/src/main/res/xml/accessibility_service_config.xml
-<?xml version="1.0" encoding="utf-8"?>
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeAllMask"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
-    android:canPerformGestures="true"
-    android:description="@string/accessibility_desc"
-    android:notificationTimeout="100" />
 EOF
 
 cat << 'EOF' > app/src/main/res/values/strings.xml
 <resources>
     <string name="app_name">Hold Clicker</string>
-    <string name="accessibility_desc">Cho phép app thực hiện click tự động khi bạn nhấn giữ nút HOLD.</string>
 </resources>
 EOF
 
@@ -153,15 +141,15 @@ cat << 'EOF' > app/src/main/res/layout/activity_main.xml
         android:orientation="vertical"
         android:padding="16dp">
 
-        <Button android:id="@+id/btnAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="① Bật Accessibility Service" />
+        <Button android:id="@+id/btnShizuku" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="① Cấp quyền Shizuku" android:backgroundTint="#2196F3"/>
         <Button android:id="@+id/btnOverlay" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="② Cấp quyền vẽ trên app khác" />
         <Button android:id="@+id/btnStart" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#4CAF50" android:text="③ Hiển thị nút nổi" />
         <Button android:id="@+id/btnStop" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:backgroundTint="#F44336" android:text="④ Ẩn nút nổi / Dừng" />
 
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="Tốc độ click (ms):" android:textStyle="bold" />
-        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="100" android:hint="100ms = 10 CPS" />
+        <EditText android:id="@+id/etDelay" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:text="500" android:hint="Nhập 500 đến 800" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Kéo quả cầu ĐỎ (⊙) đến vị trí muốn click.\n• Nhấn GIỮ nút HOLD để bắt đầu click.\n• THẢ tay để dừng ngay lập tức." android:textColor="#BF360C" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:background="#FFF3E0" android:padding="12dp" android:text="📌 HƯỚNG DẪN:\n\n• Bật Shizuku trên máy trước.\n• Bấm ① để cấp quyền.\n• Kéo quả cầu ĐỎ đến vị trí muốn click.\n• Bấm nút Ổ KHÓA 🔓 để ghim vị trí.\n• Nhấn GIỮ nút HOLD để click." android:textColor="#BF360C" />
     </LinearLayout>
 </ScrollView>
 EOF
@@ -170,6 +158,7 @@ cat << 'EOF' > app/src/main/java/com/example/holdclicker/MainActivity.java
 package com.example.holdclicker;
 
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -177,24 +166,44 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import rikka.shizuku.Shizuku;
 
 public class MainActivity extends AppCompatActivity {
     private static final int OVERLAY_REQ = 1;
+    private static final int SHIZUKU_REQ = 2;
+
+    private final Shizuku.OnRequestPermissionResultListener REQUEST_PERMISSION_LISTENER =
+            (requestCode, grantResult) -> {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(MainActivity.this, "Đã cấp quyền Shizuku!", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Từ chối cấp quyền Shizuku!", Toast.LENGTH_SHORT).show();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        Button btnAcc  = findViewById(R.id.btnAccessibility);
+        Shizuku.addRequestPermissionResultListener(REQUEST_PERMISSION_LISTENER);
+
+        Button btnShizuku = findViewById(R.id.btnShizuku);
         Button btnOv   = findViewById(R.id.btnOverlay);
         Button btnGo   = findViewById(R.id.btnStart);
         Button btnStop = findViewById(R.id.btnStop);
         EditText etDelay = findViewById(R.id.etDelay);
 
-        btnAcc.setOnClickListener(v -> {
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            Toast.makeText(this, "Bật 'Hold Clicker' trong danh sách", Toast.LENGTH_LONG).show();
+        btnShizuku.setOnClickListener(v -> {
+            if (Shizuku.isPreV11()) {
+                Toast.makeText(this, "Phiên bản Shizuku quá cũ", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Đã có quyền Shizuku rồi", Toast.LENGTH_SHORT).show();
+            } else {
+                Shizuku.requestPermission(SHIZUKU_REQ);
+            }
         });
 
         btnOv.setOnClickListener(v -> {
@@ -212,8 +221,8 @@ public class MainActivity extends AppCompatActivity {
             }
             int delay;
             try { delay = Integer.parseInt(etDelay.getText().toString().trim()); }
-            catch (NumberFormatException e) { delay = 100; }
-            if (delay < 10) delay = 10;
+            catch (NumberFormatException e) { delay = 500; }
+            if (delay < 50) delay = 50; // Giới hạn tốc độ tối thiểu để tránh treo máy
 
             Intent svc = new Intent(this, FloatingService.class);
             svc.putExtra("delay", delay);
@@ -228,73 +237,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-    }
-}
-EOF
-
-cat << 'EOF' > app/src/main/java/com/example/holdclicker/ClickAccessibilityService.java
-package com.example.holdclicker;
-
-import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
-import android.graphics.Path;
-import android.os.Handler;
-import android.os.Looper;
-import android.view.accessibility.AccessibilityEvent;
-
-public class ClickAccessibilityService extends AccessibilityService {
-
-    private static ClickAccessibilityService instance;
-    public static ClickAccessibilityService getInstance() { return instance; }
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable clickTask;
-    private volatile boolean running = false;
-    private int clickX, clickY, delayMs;
-
-    @Override
-    protected void onServiceConnected() {
-        super.onServiceConnected();
-        instance = this;
-    }
-
-    public void startHold(int x, int y, int delay) {
-        stopHold();
-        clickX = x; clickY = y; delayMs = Math.max(delay, 10);
-        running = true;
-        clickTask = new Runnable() {
-            @Override public void run() {
-                if (!running) return;
-                fireClick(clickX, clickY);
-                handler.postDelayed(this, delayMs);
-            }
-        };
-        handler.post(clickTask);
-    }
-
-    public void stopHold() {
-        running = false;
-        handler.removeCallbacksAndMessages(null);
-    }
-
-    private void fireClick(int x, int y) {
-        Path p = new Path();
-        p.moveTo(x, y);
-        GestureDescription.StrokeDescription stroke = new GestureDescription.StrokeDescription(p, 0, 1);
-        GestureDescription gd = new GestureDescription.Builder().addStroke(stroke).build();
-        dispatchGesture(gd, null, null);
-    }
-
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
-    @Override public void onInterrupt() { stopHold(); }
-
-    @Override
-    public void onDestroy() {
-        stopHold();
-        instance = null;
+    protected void onDestroy() {
         super.onDestroy();
+        Shizuku.removeRequestPermissionResultListener(REQUEST_PERMISSION_LISTENER);
     }
 }
 EOF
@@ -308,7 +253,9 @@ import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -316,19 +263,31 @@ import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedWriter;
+import java.io.OutputStreamWriter;
+import rikka.shizuku.Shizuku;
+
 public class FloatingService extends Service {
 
     private WindowManager wm;
-    private View targetView, holdView;
-    private WindowManager.LayoutParams targetParams, holdParams;
-    private int delayMs = 100;
-    private int targetSizePx;
+    private View targetView, holdView, lockView;
+    private WindowManager.LayoutParams targetParams, holdParams, lockParams;
+    private int delayMs = 500;
+    private int targetSizePx, holdSizePx;
+    private boolean isLocked = false;
+
+    private Handler clickHandler;
+    private Runnable clickRunnable;
+    private boolean isClicking = false;
+
+    private Process shizukuProcess;
+    private BufferedWriter shizukuWriter;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 100);
+        if (intent != null && intent.hasExtra("delay")) delayMs = intent.getIntExtra("delay", 500);
         return START_STICKY;
     }
 
@@ -336,33 +295,65 @@ public class FloatingService extends Service {
     public void onCreate() {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        clickHandler = new Handler(Looper.getMainLooper());
+        
+        // Kích thước: 1cm ~ 63dp, 1.5cm ~ 95dp
+        targetSizePx = (int) (63 * getResources().getDisplayMetrics().density);
+        holdSizePx = (int) (95 * getResources().getDisplayMetrics().density);
+
+        startShizukuProcess();
+
         createTarget();
         createHoldButton();
+        createLockButton();
+    }
+
+    private void startShizukuProcess() {
+        try {
+            if (Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                shizukuProcess = Shizuku.newProcess(new String[]{"sh"}, null, null);
+                shizukuWriter = new BufferedWriter(new OutputStreamWriter(shizukuProcess.getOutputStream()));
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private WindowManager.LayoutParams newParams(int x, int y) {
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.START;
         p.x = x; p.y = y;
         return p;
     }
 
     private void createTarget() {
-        targetSizePx = (int) (56 * getResources().getDisplayMetrics().density);
         View v = new View(this);
         GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL); gd.setColor(0x66FF0000); gd.setStroke(4, Color.RED);
+        gd.setShape(GradientDrawable.OVAL); 
+        gd.setColor(0xAAFF0000); 
+        gd.setStroke(4, Color.RED);
         v.setBackground(gd);
+        
         targetParams = newParams(200, 400);
         targetParams.width = targetSizePx; targetParams.height = targetSizePx;
         targetView = v;
+
         v.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int px, py;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = targetParams.x; py = targetParams.y; return true;
-                    case MotionEvent.ACTION_MOVE: targetParams.x = px + (int) (e.getRawX() - sx); targetParams.y = py + (int) (e.getRawY() - sy); wm.updateViewLayout(targetView, targetParams); return true;
+                    case MotionEvent.ACTION_MOVE: 
+                        if (!isLocked) {
+                            targetParams.x = px + (int) (e.getRawX() - sx); 
+                            targetParams.y = py + (int) (e.getRawY() - sy); 
+                            wm.updateViewLayout(targetView, targetParams); 
+                        }
+                        return true;
                 }
                 return false;
             }
@@ -372,24 +363,46 @@ public class FloatingService extends Service {
 
     private void createHoldButton() {
         TextView btn = new TextView(this);
-        btn.setText("HOLD"); btn.setTextColor(Color.WHITE); btn.setTextSize(16); btn.setGravity(Gravity.CENTER);
+        btn.setText("HOLD"); btn.setTextColor(Color.WHITE); btn.setTextSize(12); btn.setGravity(Gravity.CENTER);
+        btn.setTypeface(null, android.graphics.Typeface.BOLD); 
+        
         GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEEFF9800);
-        int pad = (int) (18 * getResources().getDisplayMetrics().density);
-        btn.setPadding(pad, pad, pad, pad); btn.setBackground(gd); btn.setAlpha(0.92f);
-        holdParams = newParams(200, 700);
+        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEEFF9800); 
+        btn.setBackground(gd); btn.setAlpha(0.92f);
+        
+        holdParams = newParams(200, 550); 
+        holdParams.width = holdSizePx; holdParams.height = holdSizePx;
         holdView = btn;
+
         btn.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int px, py; boolean dragging = false; boolean active = false;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false; active = startClicking(); return false;
+                    case MotionEvent.ACTION_DOWN:
+                        sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
+                        startClicking();
+                        active = true;
+                        return false;
+
                     case MotionEvent.ACTION_MOVE:
-                        float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
-                        if (!dragging && Math.hypot(dx, dy) > 24) { if (active) { stopClicking(); active = false; } dragging = true; }
-                        if (dragging) { holdParams.x = px + (int) dx; holdParams.y = py + (int) dy; wm.updateViewLayout(holdView, holdParams); }
-                        return true;
-                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: if (active) { stopClicking(); active = false; } return true;
+                        if (!isLocked) {
+                            float dx = e.getRawX() - sx; float dy = e.getRawY() - sy;
+                            if (!dragging && Math.hypot(dx, dy) > 24) { 
+                                if (active) { stopClicking(); active = false; } 
+                                dragging = true; 
+                            }
+                            if (dragging) { 
+                                holdParams.x = px + (int) dx; 
+                                holdParams.y = py + (int) dy; 
+                                wm.updateViewLayout(holdView, holdParams); 
+                            }
+                        }
+                        return false;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (active) { stopClicking(); active = false; }
+                        return false;
                 }
                 return false;
             }
@@ -397,23 +410,77 @@ public class FloatingService extends Service {
         wm.addView(btn, holdParams);
     }
 
-    private boolean startClicking() {
-        ClickAccessibilityService svc = ClickAccessibilityService.getInstance();
-        if (svc == null) { Toast.makeText(this, "Chưa bật Accessibility!", Toast.LENGTH_LONG).show(); return false; }
-        svc.startHold(targetParams.x + targetSizePx / 2, targetParams.y + targetSizePx / 2, delayMs);
-        return true;
+    private void createLockButton() {
+        TextView btn = new TextView(this);
+        btn.setText("🔓"); btn.setTextSize(14); btn.setGravity(Gravity.CENTER);
+        
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL); gd.setColor(0xEE607D8B);
+        btn.setBackground(gd); btn.setAlpha(0.9f);
+
+        lockParams = newParams(320, 580); 
+        lockParams.width = (int)(holdSizePx * 0.6); lockParams.height = (int)(holdSizePx * 0.6);
+        lockView = btn;
+
+        btn.setOnClickListener(v -> {
+            isLocked = !isLocked;
+            btn.setText(isLocked ? "🔒" : "🔓");
+            btn.setAlpha(isLocked ? 1.0f : 0.9f);
+            
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(isLocked ? 0xEEF44336 : 0xEE607D8B);
+            btn.setBackground(bg);
+        });
+        wm.addView(btn, lockParams);
+    }
+
+    private void startClicking() {
+        if (isClicking) return;
+        if (shizukuWriter == null) {
+            Toast.makeText(this, "Lỗi Shizuku! Hãy thoát ra vào lại app và cấp quyền.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        
+        isClicking = true;
+        clickRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!isClicking) return;
+                executeShizukuClick();
+                clickHandler.postDelayed(this, delayMs);
+            }
+        };
+        clickHandler.post(clickRunnable);
     }
 
     private void stopClicking() {
-        ClickAccessibilityService svc = ClickAccessibilityService.getInstance();
-        if (svc != null) svc.stopHold();
+        isClicking = false;
+        if (clickHandler != null) clickHandler.removeCallbacksAndMessages(null);
+    }
+
+    private void executeShizukuClick() {
+        int cx = targetParams.x + targetSizePx / 2;
+        int cy = targetParams.y + targetSizePx / 2;
+        try {
+            // Lệnh input tap qua Shizuku
+            shizukuWriter.write("input tap " + cx + " " + cy + "\n");
+            shizukuWriter.flush();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @Override
     public void onDestroy() {
         stopClicking();
+        try {
+            if (shizukuProcess != null) shizukuProcess.destroy();
+        } catch (Exception ignored) {}
+
         if (targetView != null) try { wm.removeView(targetView); } catch (Exception ignored) {}
         if (holdView != null) try { wm.removeView(holdView); } catch (Exception ignored) {}
+        if (lockView != null) try { wm.removeView(lockView); } catch (Exception ignored) {}
         super.onDestroy();
     }
 }
