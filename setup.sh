@@ -63,7 +63,6 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
-    // Thư viện Shizuku
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }
@@ -95,7 +94,6 @@ cat << 'EOF' > app/src/main/AndroidManifest.xml
             android:name=".FloatingService"
             android:exported="false" />
 
-        <!-- Cấu hình Shizuku Provider chuẩn -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -222,7 +220,7 @@ public class MainActivity extends AppCompatActivity {
             int delay;
             try { delay = Integer.parseInt(etDelay.getText().toString().trim()); }
             catch (NumberFormatException e) { delay = 500; }
-            if (delay < 50) delay = 50; // Giới hạn tốc độ tối thiểu để tránh treo máy
+            if (delay < 50) delay = 50; 
 
             Intent svc = new Intent(this, FloatingService.class);
             svc.putExtra("delay", delay);
@@ -282,6 +280,7 @@ public class FloatingService extends Service {
 
     private Process shizukuProcess;
     private BufferedWriter shizukuWriter;
+    private static java.lang.reflect.Method newProcessMethod;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -311,7 +310,17 @@ public class FloatingService extends Service {
     private void startShizukuProcess() {
         try {
             if (Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                shizukuProcess = Shizuku.newProcess(new String[]{"sh"}, null, null);
+                if (newProcessMethod == null) {
+                    newProcessMethod = Shizuku.class.getDeclaredMethod(
+                            "newProcess",
+                            String[].class, String[].class, String.class
+                    );
+                    newProcessMethod.setAccessible(true);
+                }
+                shizukuProcess = (Process) newProcessMethod.invoke(
+                        null,
+                        new String[]{"sh"}, null, null
+                );
                 shizukuWriter = new BufferedWriter(new OutputStreamWriter(shizukuProcess.getOutputStream()));
             }
         } catch (Exception e) {
@@ -382,7 +391,7 @@ public class FloatingService extends Service {
                         sx = e.getRawX(); sy = e.getRawY(); px = holdParams.x; py = holdParams.y; dragging = false;
                         startClicking();
                         active = true;
-                        return false;
+                        return true; // Đã sửa thành TRUE để nhận được sự kiện ACTION_UP
 
                     case MotionEvent.ACTION_MOVE:
                         if (!isLocked) {
@@ -397,12 +406,12 @@ public class FloatingService extends Service {
                                 wm.updateViewLayout(holdView, holdParams); 
                             }
                         }
-                        return false;
+                        return true;
 
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
                         if (active) { stopClicking(); active = false; }
-                        return false;
+                        return true;
                 }
                 return false;
             }
@@ -438,7 +447,7 @@ public class FloatingService extends Service {
     private void startClicking() {
         if (isClicking) return;
         if (shizukuWriter == null) {
-            Toast.makeText(this, "Lỗi Shizuku! Hãy thoát ra vào lại app và cấp quyền.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Lỗi Shizuku! Hãy vào app bấm Cấp quyền lại.", Toast.LENGTH_LONG).show();
             return;
         }
         
@@ -463,7 +472,6 @@ public class FloatingService extends Service {
         int cx = targetParams.x + targetSizePx / 2;
         int cy = targetParams.y + targetSizePx / 2;
         try {
-            // Lệnh input tap qua Shizuku
             shizukuWriter.write("input tap " + cx + " " + cy + "\n");
             shizukuWriter.flush();
         } catch (Exception e) {
